@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>牛頓碎形 Newton Fractal — 根的吸引盆地</title>
+<style>
+  :root{--bg:#0f1420;--card:#1a2233;--ink:#e8edf7;--mut:#9fb0cc;--acc:#ffb454;--acc2:#4cc9f0;--line:#2c3a55}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+  header{padding:20px 16px 4px;max-width:960px;margin:auto}
+  h1{font-size:1.5rem;margin:0 0 4px}
+  .sub{color:var(--mut);margin:0 0 8px;font-size:.95rem}
+  main{max-width:960px;margin:auto;padding:8px 16px 24px;display:grid;gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .card h2{font-size:1.05rem;margin:0 0 10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  label{display:block;font-size:.85rem;color:var(--mut);margin-bottom:2px}
+  select,input[type=text]{width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:#121a2a;color:var(--ink);font-size:1rem}
+  input[type=range]{width:100%;accent-color:var(--acc)}
+  .val{color:var(--acc);font-variant-numeric:tabular-nums}
+  button{background:var(--acc);color:#1a1206;border:0;border-radius:9px;padding:9px 14px;font-size:.95rem;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  #stage{position:relative}
+  canvas{width:100%;height:auto;display:block;background:#000;border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:crosshair}
+  #progress{height:5px;background:#121a2a;border-radius:3px;overflow:hidden;margin-top:8px}
+  #bar{height:100%;width:0;background:var(--acc2);transition:width .1s}
+  .note{font-size:.85rem;color:var(--mut)}
+  .err{color:#ff7b7b;font-size:.88rem;min-height:1.2em}
+  .chip{display:inline-flex;align-items:center;gap:6px;margin:2px 10px 2px 0;font-size:.9rem;font-variant-numeric:tabular-nums}
+  .sw{width:14px;height:14px;border-radius:4px;display:inline-block;border:1px solid rgba(255,255,255,.35)}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.92rem}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  footer{max-width:960px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.82rem}
+  code{background:#121a2a;padding:1px 6px;border-radius:5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌀 牛頓碎形 Newton Fractal</h1>
+  <p class="sub">把複數平面上每個點當作牛頓法的起點去解多項式方程式，依「最後收斂到哪個根」上色、依迭代次數調明暗——邊界竟然是碎形。</p>
+</header>
+<main>
+  <section class="card">
+    <h2>🎛️ 多項式與參數</h2>
+    <div class="grid">
+      <div><label for="preset">預設多項式</label>
+        <select id="preset">
+          <option value="z3m1" selected>z³ − 1</option>
+          <option value="z4m1">z⁴ − 1</option>
+          <option value="z5m1">z⁵ − 1</option>
+          <option value="z3m2zp2">z³ − 2z + 2（有循環盆地！）</option>
+          <option value="z3m2z">z³ − 2z</option>
+          <option value="custom">自訂係數…</option>
+        </select></div>
+      <div><label for="coeffs">係數（高次→常數，逗號分隔）</label>
+        <input type="text" id="coeffs" value="1,0,0,-1" inputmode="decimal"></div>
+      <div><label for="maxIter">最大迭代次數 = <span class="val" id="maxIterVal">50</span></label>
+        <input type="range" id="maxIter" min="5" max="200" step="1" value="50"></div>
+      <div><label for="palette">配色</label>
+        <select id="palette">
+          <option value="vivid" selected>鮮豔</option>
+          <option value="pastel">粉彩</option>
+          <option value="mono">單色階梯</option>
+        </select></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="apply" type="button">套用係數</button>
+      <button id="zoomIn" type="button" class="ghost">＋ 放大</button>
+      <button id="zoomOut" type="button" class="ghost">－ 縮小</button>
+      <button id="resetView" type="button" class="ghost">⌂ 重置視角</button>
+      <span class="note" id="viewInfo"></span>
+    </div>
+    <p class="err" id="err"></p>
+    <p class="note">操作：<strong>點一下</strong>放大 2 倍（以點擊處為中心）、<strong>Shift＋點</strong>縮小、<strong>拖曳</strong>平移、<strong>滾輪／雙指</strong>縮放。不斷放大邊界，會看到同樣的花紋一再重現——這就是碎形。</p>
+  </section>
+
+  <section class="card">
+    <div id="stage"><canvas id="cv" width="720" height="720" aria-label="牛頓碎形吸引盆地圖"></canvas></div>
+    <div id="progress"><div id="bar"></div></div>
+    <div id="roots" style="margin-top:10px"></div>
+    <p class="note">黑色 = 在迭代上限內未收斂（例如 z³−2z+2 中 0↔1 的二循環附近，或導數接近 0 的點）。越亮 = 收斂越快。</p>
+  </section>
+
+  <section class="card">
+    <h2>📊 盆地統計（目前畫面）</h2>
+    <table>
+      <thead><tr><th>去向</th><th>像素占比</th><th>平均迭代</th></tr></thead>
+      <tbody id="stats"></tbody>
+    </table>
+    <div class="row" style="margin-top:10px">
+      <button id="boxBtn" type="button" class="ghost">📐 估計邊界盒維度</button>
+      <span class="note" id="boxOut">盒計數法（box-counting）：用不同大小的盒子數邊界像素，斜率即維度估計。直線 = 1、填滿平面 = 2，碎形邊界介於其間。</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>📐 方法與近似說明（誠實標示）</h2>
+    <p class="note">
+      每個像素以其複數座標為起點做牛頓迭代 z ← z − p(z)/p′(z)，當步長 &lt; 10⁻¹⁰ 視為收斂，再歸屬到最近的根（根以 Durand–Kerner 法數值求得，僅供上色歸屬）。
+      「未收斂」只代表在目前迭代上限與浮點精度下沒收斂：提高上限，有些黑點會改判；極深的放大（視寬 &lt; 10⁻¹² 左右）會受雙精度浮點極限影響而失真。
+      盒維度是有限解析度下的估計值，會隨視角與解析度浮動，不是數學證明。
+      自訂係數限實數、次數 2–8；重根會讓 Durand–Kerner 與牛頓法都變慢，歸屬可能不穩。
+      繪製採逐列分塊（chunked）漸進渲染，拖曳縮放時會取消舊的未完成繪製。
+    </p>
+  </section>
+</main>
+<footer>
+  <p>免責聲明：本頁為教育用途的互動示範，所有計算皆在本機瀏覽器完成，不蒐集任何資料；圖像與維度估計僅供教學，不構成任何專業建議。</p>
+</footer>
+
+<script>
+"use strict";
+/* ============ complex arithmetic (plain {re,im}) ============ */
+const C={
+  add:(a,b)=>({re:a.re+b.re,im:a.im+b.im}),
+  sub:(a,b)=>({re:a.re-b.re,im:a.im-b.im}),
+  mul:(a,b)=>({re:a.re*b.re-a.im*b.im,im:a.re*b.im+a.im*b.re}),
+  div:(a,b)=>{const d=b.re*b.re+b.im*b.im;return{re:(a.re*b.re+a.im*b.im)/d,im:(a.im*b.re-a.re*b.im)/d};},
+  abs:a=>Math.hypot(a.re,a.im)
+};
+/* coefficients: real array, descending powers, e.g. [1,0,0,-1] = z^3-1 */
+function polyEval(coeffs,z){
+  let acc={re:coeffs[0],im:0};
+  for(let i=1;i<coeffs.length;i++) acc={re:acc.re*z.re-acc.im*z.im+coeffs[i],im:acc.re*z.im+acc.im*z.re};
+  return acc;
+}
+function derivCoeffs(coeffs){
+  const n=coeffs.length-1,out=[];
+  for(let i=0;i<n;i++) out.push(coeffs[i]*(n-i));
+  return out;
+}
+/* Durand-Kerner: find all (complex) roots numerically */
+function findRoots(coeffs,iters){
+  const n=coeffs.length-1;
+  if(n<1)return[];
+  const a=coeffs.map(c=>c/coeffs[0]); /* monic */
+  let R=1; for(let i=1;i<=n;i++)R=Math.max(R,1+Math.abs(a[i]));
+  let roots=[];
+  for(let k=0;k<n;k++){const t=2*Math.PI*k/n+0.4;roots.push({re:R*Math.cos(t),im:R*Math.sin(t)});}
+  const maxIt=iters||300;
+  for(let it=0;it<maxIt;it++){
+    let maxDelta=0;
+    const next=roots.map((r,k)=>{
+      let denom={re:1,im:0};
+      for(let j=0;j<n;j++) if(j!==k) denom=C.mul(denom,C.sub(r,roots[j]));
+      if(C.abs(denom)<1e-300) return r;
+      const delta=C.div(polyEval(a,r),denom);
+      maxDelta=Math.max(maxDelta,C.abs(delta));
+      return C.sub(r,delta);
+    });
+    roots=next;
+    if(maxDelta<1e-14)break;
+  }
+  /* stable order for coloring: by polar angle, then modulus */
+  roots.sort((p,q)=>(Math.atan2(p.im,p.re)-Math.atan2(q.im,q.re))||(C.abs(p)-C.abs(q)));
+  return roots;
+}
+/* Newton iteration from z0. Returns {root: index into roots or -1, iters, z, converged} */
+function newton(coeffs,roots,z0,maxIter,tol){
+  const d=derivCoeffs(coeffs), T=tol||1e-10;
+  let z={re:z0.re,im:z0.im};
+  for(let i=0;i<=maxIter;i++){
+    const p=polyEval(coeffs,z);
+    if(C.abs(p)<1e-13) return finish(z,i);
+    if(i===maxIter)break;
+    const dp=polyEval(d,z);
+    if(C.abs(dp)<1e-14) break;           /* derivative ~ 0: stuck */
+    const step=C.div(p,dp);
+    z=C.sub(z,step);
+    if(!isFinite(z.re)||!isFinite(z.im)||C.abs(z)>1e8) break; /* diverged */
+    if(C.abs(step)<T) return finish(z,i+1);
+  }
+  return {root:-1,iters:maxIter,z,converged:false};
+  function finish(zz,iters){
+    let best=-1,bestD=Infinity;
+    roots.forEach((r,k)=>{const dist=C.abs(C.sub(zz,r));if(dist<bestD){bestD=dist;best=k;}});
+    if(bestD<1e-4) return {root:best,iters,z:zz,converged:true};
+    return {root:-1,iters,z:zz,converged:false};
+  }
+}
+
+/* ============ color ============ */
+function hslToRgb(h,s,l){
+  h=((h%360)+360)%360/360;
+  const q=l<0.5?l*(1+s):l+s-l*s, p=2*l-q;
+  const hue=t=>{t=((t%1)+1)%1;
+    if(t<1/6)return p+(q-p)*6*t;
+    if(t<1/2)return q;
+    if(t<2/3)return p+(q-p)*(2/3-t)*6;
+    return p;};
+  return [Math.round(255*hue(h+1/3)),Math.round(255*hue(h)),Math.round(255*hue(h-1/3))];
+}
+const PALETTES={
+  vivid:{sat:0.85,light:[0.62,0.16]},
+  pastel:{sat:0.55,light:[0.82,0.45]},
+  mono:{sat:0.0,light:[0.9,0.25]}
+};
+function colorFor(rootIdx,iters,maxIter,nRoots,palette){
+  if(rootIdx<0)return[8,8,14];
+  const pal=PALETTES[palette]||PALETTES.vivid;
+  const hue=nRoots<=1?210:(rootIdx*360/nRoots+15)%360;
+  const t=Math.min(1,iters/Math.max(1,maxIter));
+  const shade=Math.pow(1-t,0.55);              /* fast convergence = bright */
+  const light=pal.light[1]+(pal.light[0]-pal.light[1])*shade;
+  if(palette==="mono"){
+    const g=Math.round(255*(0.18+0.82*shade)*(0.45+0.55*(nRoots<=1?1:rootIdx/(nRoots-1||1))));
+    return[g,g,Math.min(255,Math.round(g*1.08))];
+  }
+  return hslToRgb(hue,pal.sat,light);
+}
+
+/* ============ basin rendering (pure, testable) ============ */
+/* view: {cx, cy, halfWidth} — complex plane window, square pixels */
+function pixelToComplex(view,w,h,px,py){
+  const scale=2*view.halfWidth/w;
+  return {re:view.cx+(px+0.5-w/2)*scale, im:view.cy-(py+0.5-h/2)*scale};
+}
+function renderBasins(coeffs,roots,view,w,h,maxIter,palette,rowFrom,rowTo,out){
+  const rootIdx=out?out.rootIdx:new Int16Array(w*h);
+  const iters=out?out.iters:new Uint16Array(w*h);
+  const rgba=out?out.rgba:new Uint8ClampedArray(w*h*4);
+  const y0=rowFrom||0, y1=rowTo==null?h:rowTo;
+  for(let py=y0;py<y1;py++)for(let px=0;px<w;px++){
+    const z=pixelToComplex(view,w,h,px,py);
+    const r=newton(coeffs,roots,z,maxIter);
+    const i=py*w+px;
+    rootIdx[i]=r.root; iters[i]=Math.min(65535,r.iters);
+    const [R,G,B]=colorFor(r.root,r.iters,maxIter,roots.length,palette);
+    rgba[i*4]=R;rgba[i*4+1]=G;rgba[i*4+2]=B;rgba[i*4+3]=255;
+  }
+  return {rootIdx,iters,rgba,w,h};
+}
+function basinStats(rootIdx,iters,nRoots){
+  const counts=new Array(nRoots+1).fill(0), iterSum=new Array(nRoots+1).fill(0);
+  for(let i=0;i<rootIdx.length;i++){
+    const k=rootIdx[i]<0?nRoots:rootIdx[i];
+    counts[k]++; iterSum[k]+=iters[i];
+  }
+  const total=rootIdx.length;
+  return counts.map((c,k)=>({root:k<nRoots?k:-1,count:c,frac:c/total,
+    avgIters:c?iterSum[k]/c:0}));
+}
+/* box-counting dimension of basin boundaries */
+function boxDimension(rootIdx,w,h){
+  const boundary=new Uint8Array(w*h);
+  let nb=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x,v=rootIdx[i];
+    if((x+1<w&&rootIdx[i+1]!==v)||(y+1<h&&rootIdx[i+w]!==v)){boundary[i]=1;nb++;}
+  }
+  const sizes=[],counts=[];
+  for(let s=2;s<=Math.min(w,h)/2;s*=2){
+    let c=0;
+    for(let by=0;by<h;by+=s)for(let bx=0;bx<w;bx+=s){
+      let hit=false;
+      for(let y=by;y<Math.min(h,by+s)&&!hit;y++)
+        for(let x=bx;x<Math.min(w,bx+s);x++)
+          if(boundary[y*w+x]){hit=true;break;}
+      if(hit)c++;
+    }
+    if(c>0){sizes.push(s);counts.push(c);}
+  }
+  if(sizes.length<2)return{dimension:NaN,sizes,counts,boundaryPixels:nb};
+  const xs=sizes.map(s=>Math.log(1/s)),ys=counts.map(c=>Math.log(c));
+  const mx=xs.reduce((a,b)=>a+b,0)/xs.length,my=ys.reduce((a,b)=>a+b,0)/ys.length;
+  let num=0,den=0;
+  xs.forEach((x,i)=>{num+=(x-mx)*(ys[i]-my);den+=(x-mx)*(x-mx);});
+  return{dimension:num/den,sizes,counts,boundaryPixels:nb};
+}
+
+/* ============ parsing / presets ============ */
+const PRESETS={
+  z3m1:[1,0,0,-1], z4m1:[1,0,0,0,-1], z5m1:[1,0,0,0,0,-1],
+  z3m2zp2:[1,0,-2,2], z3m2z:[1,0,-2,0]
+};
+function parseCoeffs(text){
+  const parts=String(text).split(/[,\s]+/).filter(s=>s.length);
+  if(parts.length<3)return{ok:false,error:"至少需要 3 個係數（次數 ≥ 2），例如 1,0,0,-1"};
+  if(parts.length>9)return{ok:false,error:"次數上限 8（最多 9 個係數）"};
+  const coeffs=parts.map(Number);
+  if(coeffs.some(v=>!isFinite(v)))return{ok:false,error:"係數必須是數字（實數）"};
+  if(coeffs[0]===0)return{ok:false,error:"最高次係數不能是 0"};
+  return{ok:true,coeffs};
+}
+function fmtComplex(z){
+  const re=Math.abs(z.re)<5e-13?0:z.re, im=Math.abs(z.im)<5e-13?0:z.im;
+  if(im===0)return re.toFixed(4).replace(/\.?0+$/,"");
+  return re.toFixed(3)+(im<0?" − ":" + ")+Math.abs(im).toFixed(3)+"i";
+}
+
+/* ============ state + UI ============ */
+const state={coeffs:PRESETS.z3m1.slice(),roots:[],maxIter:50,palette:"vivid",
+  view:{cx:0,cy:0,halfWidth:1.6},last:null,renderToken:0};
+const $=id=>document.getElementById(id);
+function setPolynomial(coeffs){
+  state.coeffs=coeffs.slice();
+  state.roots=findRoots(state.coeffs);
+  renderRoots();
+}
+function renderRoots(){
+  $("roots").innerHTML=state.roots.map((r,k)=>{
+    const [R,G,B]=colorFor(k,2,state.maxIter,state.roots.length,state.palette);
+    return `<span class="chip"><span class="sw" style="background:rgb(${R},${G},${B})"></span>根 ${k+1}：${fmtComplex(r)}</span>`;
+  }).join("")+`<span class="chip"><span class="sw" style="background:rgb(8,8,14)"></span>未收斂</span>`;
+  $("viewInfo").textContent=`視窗寬度 ${(2*state.view.halfWidth).toExponential(2)}，中心 (${state.view.cx.toPrecision(4)}, ${state.view.cy.toPrecision(4)})`;
+}
+function renderStats(){
+  if(!state.last)return;
+  const stats=basinStats(state.last.rootIdx,state.last.iters,state.roots.length);
+  $("stats").innerHTML=stats.map(s=>{
+    const name=s.root<0?"未收斂":"根 "+(s.root+1)+"（"+fmtComplex(state.roots[s.root])+"）";
+    return `<tr><td>${name}</td><td>${(100*s.frac).toFixed(1)}%</td><td>${s.avgIters.toFixed(1)}</td></tr>`;
+  }).join("");
+}
+/* progressive chunked render; cancels stale work via token */
+function render(){
+  const cv=$("cv"),W=cv.width,H=cv.height;
+  const token=++state.renderToken;
+  const out={rootIdx:new Int16Array(W*H),iters:new Uint16Array(W*H),rgba:new Uint8ClampedArray(W*H*4)};
+  const ctx=cv.getContext?cv.getContext("2d"):null;
+  const img=ctx&&ctx.createImageData?ctx.createImageData(W,H):null;
+  let row=0; const CHUNK=36;
+  $("bar").style.width="0%";
+  function step(){
+    if(token!==state.renderToken)return; /* superseded */
+    const to=Math.min(H,row+CHUNK);
+    renderBasins(state.coeffs,state.roots,state.view,W,H,state.maxIter,state.palette,row,to,out);
+    if(ctx&&img){
+      img.data.set(out.rgba.subarray(row*W*4,to*W*4),row*W*4);
+      ctx.putImageData(img,0,0,0,row,W,to-row);
+    }
+    row=to;
+    $("bar").style.width=(100*row/H)+"%";
+    if(row<H){setTimeout(step,0);}
+    else{state.last=Object.assign(out,{w:W,h:H});renderStats();renderRoots();}
+  }
+  step();
+}
+function zoomAt(fx,fy,factor){ /* fx,fy: 0..1 position in canvas; factor<1 zooms in.
+  Continuous coordinates (no half-pixel offset) so the clicked point stays fixed. */
+  const cv=$("cv"),aspect=cv.height/cv.width;
+  const before={re:state.view.cx+(fx-0.5)*2*state.view.halfWidth,
+                im:state.view.cy-(fy-0.5)*2*state.view.halfWidth*aspect};
+  state.view.halfWidth*=factor;
+  const after={re:state.view.cx+(fx-0.5)*2*state.view.halfWidth,
+               im:state.view.cy-(fy-0.5)*2*state.view.halfWidth*aspect};
+  state.view.cx+=before.re-after.re;
+  state.view.cy+=before.im-after.im;
+  render();
+}
+function resetView(){state.view={cx:0,cy:0,halfWidth:1.6};render();}
+
+function bind(){
+  $("preset").addEventListener("change",e=>{
+    const v=e.target.value;
+    if(v!=="custom"){
+      $("coeffs").value=PRESETS[v].join(",");
+      $("err").textContent="";
+      setPolynomial(PRESETS[v]); resetView();
+    }
+  });
+  $("apply").addEventListener("click",()=>{
+    const r=parseCoeffs($("coeffs").value);
+    if(!r.ok){$("err").textContent="⚠️ "+r.error;return;}
+    $("err").textContent=""; $("preset").value="custom";
+    setPolynomial(r.coeffs); resetView();
+  });
+  $("maxIter").addEventListener("input",e=>{
+    state.maxIter=+e.target.value;$("maxIterVal").textContent=state.maxIter;render();
+  });
+  $("palette").addEventListener("change",e=>{state.palette=e.target.value;render();});
+  $("zoomIn").addEventListener("click",()=>zoomAt(0.5,0.5,0.5));
+  $("zoomOut").addEventListener("click",()=>zoomAt(0.5,0.5,2));
+  $("resetView").addEventListener("click",resetView);
+  $("boxBtn").addEventListener("click",()=>{
+    if(!state.last){$("boxOut").textContent="請等繪製完成再估計。";return;}
+    const r=boxDimension(state.last.rootIdx,state.last.w,state.last.h);
+    $("boxOut").textContent=`邊界像素 ${r.boundaryPixels.toLocaleString()} 個；盒大小 ${r.sizes.join("/")} → 盒數 ${r.counts.join("/")}；`+
+      `維度估計 ≈ ${r.dimension.toFixed(3)}（直線=1、平面=2，>1 即邊界比一般曲線更「皺」；有限解析度估計，會隨視角浮動）。`;
+  });
+  const cv=$("cv"); let drag=null;
+  const frac=e=>{const r=cv.getBoundingClientRect();
+    return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};};
+  cv.addEventListener("pointerdown",e=>{drag={start:frac(e),moved:false,view:Object.assign({},state.view)};
+    cv.setPointerCapture&&cv.setPointerCapture(e.pointerId);});
+  cv.addEventListener("pointermove",e=>{
+    if(!drag)return;
+    const p=frac(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y;
+    if(Math.abs(dx)+Math.abs(dy)>0.01)drag.moved=true;
+    if(drag.moved){
+      state.view.cx=drag.view.cx-dx*2*drag.view.halfWidth;
+      state.view.cy=drag.view.cy+dy*2*drag.view.halfWidth*(cv.height/cv.width);
+      render();
+    }
+  });
+  cv.addEventListener("pointerup",e=>{
+    if(!drag)return;
+    const wasDrag=drag.moved; drag=null;
+    if(!wasDrag){const p=frac(e);zoomAt(p.x,p.y,e.shiftKey?2:0.5);}
+  });
+  cv.addEventListener("wheel",e=>{
+    e.preventDefault();
+    const p=frac(e);
+    zoomAt(p.x,p.y,e.deltaY<0?0.8:1.25);
+  },{passive:false});
+}
+setPolynomial(state.coeffs);
+bind();
+render();
+
+window.__app={state,PRESETS,PALETTES,C,polyEval,derivCoeffs,findRoots,newton,
+  hslToRgb,colorFor,pixelToComplex,renderBasins,basinStats,boxDimension,
+  parseCoeffs,fmtComplex,setPolynomial,zoomAt,resetView,render};
+</script>
+</body>
+</html>
